@@ -1,5 +1,5 @@
 name: Send SBOM to Unpatched
-description: Lists the packages in a container image with Syft and sends them to Unpatched, which shows their vulnerabilities and support dates.
+description: Scan a container image with Syft and send its packages to Unpatched, to see vulnerabilities and support dates.
 author: Unpatched
 branding:
   icon: shield
