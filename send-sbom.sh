@@ -4,6 +4,9 @@
 #   UNPATCHED_TOKEN=... send-sbom.sh <image> <artifact> <track> <version> <commit> [lockfile...]
 #   UNPATCHED_TOKEN=... send-sbom.sh dir:<folder> <artifact> <track> <version> <commit>
 #
+# With UNPATCHED_FAIL_ON=critical (or high, medium or low), it also waits until Unpatched has checked the
+# packages, and fails when there is a vulnerability of that severity or worse.
+#
 # Lockfiles are for packages that leave no trace in the image, such as those of a compiled frontend.
 # Only needs Docker, curl and jq, so pipelines outside GitHub can use it too.
 set -euo pipefail
@@ -12,6 +15,16 @@ image=$1 artifact=$2 track=$3 version=$4 commit=$5
 lockfiles=("${@:6}")
 url=${UNPATCHED_URL:-https://unpatched.app}
 url=${url%/}
+fail_on=${UNPATCHED_FAIL_ON:-}
+# The severities that make it fail, as JSON. Checked first, so a typo does not go unnoticed.
+case $fail_on in
+  '') severities='[]' ;;
+  critical) severities='["critical"]' ;;
+  high) severities='["critical","high"]' ;;
+  medium) severities='["critical","high","medium"]' ;;
+  low) severities='["critical","high","medium","low"]' ;;
+  *) echo "Fail on \"$fail_on\" is not possible. Use critical, high, medium or low." >&2; exit 1 ;;
+esac
 # The digest makes sure that nobody can replace this version by something else.
 syft=anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
 folder=$(mktemp -d)
@@ -100,13 +113,51 @@ request --max-time 120 --header 'Content-Type: application/vnd.cyclonedx+json' \
   --data-binary @"$folder/sbom.json" "$url/api/v1/sboms?$query"
 status_url=$url$(jq -r .statusUrl "$folder/answer.json")
 
+processed=
 for _ in $(seq 30); do
   request --max-time 30 "$status_url"
   case $(jq -r .state "$folder/answer.json") in
-    processed) echo "Processed: $(jq .components "$folder/answer.json") packages"; exit 0 ;;
+    processed) processed=yes; break ;;
     failed) echo "Failed: $(jq -r .error "$folder/answer.json")" >&2; exit 1 ;;
   esac
   sleep 5
 done
-echo 'Unpatched received the SBOM, but has not processed it after 150 seconds.' >&2
-exit 1
+if [[ ! $processed ]]; then
+  echo 'Unpatched received the SBOM, but has not processed it after 150 seconds.' >&2
+  exit 1
+fi
+echo "Processed: $(jq .components "$folder/answer.json") packages"
+if [[ ! $fail_on ]]; then exit 0; fi
+
+# After a source of vulnerabilities did not answer, Unpatched tries again in five minutes. Without an
+# answer this fails, because passing would look like there is no problem.
+deadline=$((SECONDS + 600))
+until jq --exit-status 'has("vulnerabilities")' "$folder/answer.json" > /dev/null; do
+  if [[ $(jq .replaced "$folder/answer.json") == true ]]; then
+    echo "A newer SBOM of the track \"$track\" came in before this one was checked, so its vulnerabilities are not known." >&2
+    exit 1
+  fi
+  if (( SECONDS >= deadline )); then
+    echo 'Unpatched has not checked the packages for vulnerabilities after 10 minutes.' >&2
+    exit 1
+  fi
+  sleep 5
+  request --max-time 30 "$status_url"
+done
+
+jq -r '"Checked: \(.checked) packages, \(.vulnerabilities | length) vulnerabilities with a fix"' "$folder/answer.json"
+# The texts come from public sources, so each one stays on its own line.
+jq -r --argjson severities "$severities" '.vulnerabilities[]
+  | select(.severity | IN($severities[]))
+  | "- \(.severity): \(.package) \(.version), \(.title) \(.url // "")"
+  | gsub("\\s+"; " ")' "$folder/answer.json" > "$folder/found"
+if [[ -s $folder/found ]]; then
+  cat "$folder/found"
+  count=$(wc -l < "$folder/found")
+  message="Found $count vulnerabilities of severity $fail_on or worse."
+  if [[ $count == 1 ]]; then message="Found 1 vulnerability of severity $fail_on or worse."; fi
+  # On GitHub, this also shows on the page of the run.
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "::error::$message"; else echo "$message" >&2; fi
+  exit 1
+fi
+echo "No vulnerabilities of severity $fail_on or worse"
