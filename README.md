@@ -56,8 +56,6 @@ It looks in all subfolders, except `vendor`.
 | `pom.xml` | Only the dependencies that it names, and only versions that are written in the file |
 | A built `.jar` with its dependencies inside | The packages in the jar. For Maven, run `mvn package` before this step |
 
-Unpatched lists Maven packages, but does not check them for vulnerabilities yet.
-
 ## Inputs
 
 | Input | Meaning |
