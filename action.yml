@@ -1,5 +1,5 @@
 name: Send SBOM to Unpatched
-description: Scan a container image with Syft and send its packages to Unpatched, to see vulnerabilities and support dates.
+description: Scan a container image or a folder with Syft and send the packages to Unpatched, to see their vulnerabilities.
 author: Unpatched
 branding:
   icon: shield
@@ -10,10 +10,13 @@ inputs:
     description: API token of the application in Unpatched. Store it as a secret.
     required: true
   image:
-    description: The image to scan, such as `ghcr.io/acme/backend:1.2.0`. It is pulled when it is not on the runner yet.
-    required: true
+    description: The image to scan, such as `ghcr.io/acme/backend:1.2.0`. It is pulled when it is not on the runner yet. Use this or `path`.
+    default: ''
+  path:
+    description: The folder to scan, such as `.`, when there is no image. Use this or `image`.
+    default: ''
   artifact:
-    description: What the application ships, such as `backend-image`.
+    description: What the application ships, such as `backend-image` or `backend`.
     required: true
   track:
     description: The live line this belongs to, such as `production`. The last SBOM of a track is the current one.
@@ -25,7 +28,7 @@ inputs:
     description: The commit that is live.
     default: ${{ github.sha }}
   lockfiles:
-    description: JavaScript lockfiles to include, one per line. Use this for a compiled frontend, whose packages are not in the image.
+    description: JavaScript lockfiles to scan together with the image, one per line. Use this for a compiled frontend, whose packages are not in the image.
     default: ''
   url:
     description: The address of Unpatched.
@@ -34,7 +37,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Scan the image and send the SBOM
+    - name: Scan and send the SBOM
       shell: bash
       # Through the environment, so a value can never run as a command.
       env:
@@ -42,6 +45,7 @@ runs:
         UNPATCHED_URL: ${{ inputs.url }}
         ACTION_PATH: ${{ github.action_path }}
         IMAGE: ${{ inputs.image }}
+        SCAN_PATH: ${{ inputs.path }}
         ARTIFACT: ${{ inputs.artifact }}
         TRACK: ${{ inputs.track }}
         VERSION: ${{ inputs.version }}
@@ -53,15 +57,23 @@ runs:
           exit 1
         fi
         # GitHub does not check required inputs, and a secret that does not exist is empty.
-        for name in UNPATCHED_TOKEN IMAGE ARTIFACT TRACK; do
+        for name in UNPATCHED_TOKEN ARTIFACT TRACK; do
           if [[ -z ${!name} ]]; then
             input=${name#UNPATCHED_}
             echo "::error::The input \"${input,,}\" is empty."
             exit 1
           fi
         done
+        if [[ -z $IMAGE && -z $SCAN_PATH || $IMAGE && $SCAN_PATH ]]; then
+          echo '::error::Set either the input "image" or the input "path".'
+          exit 1
+        fi
+        if [[ $SCAN_PATH && $LOCKFILES ]]; then
+          echo '::error::The input "lockfiles" only works with "image". With "path", lockfiles in the folder are found already.'
+          exit 1
+        fi
         lockfiles=()
         while read -r lockfile; do
           if [[ $lockfile ]]; then lockfiles+=("$lockfile"); fi
         done <<< "$LOCKFILES"
-        "$ACTION_PATH/send-sbom.sh" "$IMAGE" "$ARTIFACT" "$TRACK" "$VERSION" "$COMMIT" "${lockfiles[@]}"
+        "$ACTION_PATH/send-sbom.sh" "${IMAGE:-dir:$SCAN_PATH}" "$ARTIFACT" "$TRACK" "$VERSION" "$COMMIT" "${lockfiles[@]}"

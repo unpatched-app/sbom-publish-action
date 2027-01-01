@@ -1,0 +1,27 @@
+name: Move the major tag
+
+# Publishing v1.2.3 moves v1 to it, so everyone who uses @v1 gets the new version.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move:
+    name: Move the major tag
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG is not a full version, so no tag moves."
+            exit 0
+          fi
+          git tag --force "${TAG%%.*}"
+          git push --force origin "refs/tags/${TAG%%.*}"

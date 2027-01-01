@@ -28,6 +28,14 @@ jobs:
           track: test
           lockfiles: test/package-lock.json
           url: http://localhost:44100
+      - name: Scan a folder with a lockfile
+        uses: ./
+        with:
+          token: test-token
+          path: test
+          artifact: test folder
+          track: test
+          url: http://localhost:44100
       - name: Send with a wrong token
         id: refused
         continue-on-error: true
