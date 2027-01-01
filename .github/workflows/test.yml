@@ -49,3 +49,37 @@ jobs:
       - name: Check that the wrong token was refused
         if: ${{ steps.refused.outcome != 'failure' }}
         run: exit 1
+      - name: Fail on critical, with only a high vulnerability
+        uses: ./
+        with:
+          token: test-token
+          path: test
+          artifact: test folder
+          track: test
+          fail-on: critical
+          url: http://localhost:44100
+      - name: Fail on high, with a high vulnerability
+        id: vulnerable
+        continue-on-error: true
+        uses: ./
+        with:
+          token: test-token
+          path: test
+          artifact: test folder
+          track: test
+          fail-on: high
+          url: http://localhost:44100
+      - name: Fail on a severity that does not exist
+        id: typo
+        continue-on-error: true
+        uses: ./
+        with:
+          token: test-token
+          path: test
+          artifact: test folder
+          track: test
+          fail-on: critcal
+          url: http://localhost:44100
+      - name: Check that both steps failed
+        if: ${{ steps.vulnerable.outcome != 'failure' || steps.typo.outcome != 'failure' }}
+        run: exit 1

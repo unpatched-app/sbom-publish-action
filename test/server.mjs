@@ -1,4 +1,5 @@
-// Stands in for Unpatched: accepts one SBOM, and says it is processed on every second question.
+// Stands in for Unpatched: accepts one SBOM at a time. Every answer after an upload goes one step
+// further: queued, processed, and checked, with one vulnerability of severity high.
 import { createServer } from 'node:http'
 
 let components = 0
@@ -28,10 +29,17 @@ createServer(async (request, response) => {
       track === 'test' && version && commit
     if (!complete) return answer(400, { error: 'The SBOM or its parameters are not complete' })
     components = purls.length
+    questions = 0
     return answer(202, { id: '1', state: 'queued', statusUrl: '/api/v1/sboms/1' })
   }
   if (url.pathname === '/api/v1/sboms/1') {
-    return answer(200, ++questions % 2 ? { state: 'queued' } : { state: 'processed', components })
+    questions++
+    if (questions === 1) return answer(200, { state: 'queued' })
+    if (questions === 2) return answer(200, { state: 'processed', components })
+    let vulnerabilities = [
+      { severity: 'high', package: 'is-odd', version: '3.0.1', title: 'Says 2 is odd' },
+    ]
+    return answer(200, { state: 'processed', components, checked: 1, vulnerabilities })
   }
   answer(404, { error: 'Not found' })
 }).listen(44100)

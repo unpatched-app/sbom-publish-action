@@ -30,6 +30,9 @@ inputs:
   lockfiles:
     description: JavaScript lockfiles to scan together with the image, one per line. Use this for a compiled frontend, whose packages are not in the image.
     default: ''
+  fail-on:
+    description: Fail when there is a vulnerability with a known fix of this severity or worse, `critical`, `high`, `medium` or `low`. Without it, vulnerabilities never make the step fail.
+    default: ''
   url:
     description: The address of Unpatched.
     default: https://unpatched.app
@@ -43,6 +46,7 @@ runs:
       env:
         UNPATCHED_TOKEN: ${{ inputs.token }}
         UNPATCHED_URL: ${{ inputs.url }}
+        UNPATCHED_FAIL_ON: ${{ inputs.fail-on }}
         ACTION_PATH: ${{ github.action_path }}
         IMAGE: ${{ inputs.image }}
         SCAN_PATH: ${{ inputs.path }}
