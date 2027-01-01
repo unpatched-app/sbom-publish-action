@@ -1,0 +1,43 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Scan and send
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck --severity warning send-sbom.sh
+      - name: Start a server that stands in for Unpatched
+        run: |
+          node test/server.mjs &
+          curl --fail --silent --show-error --output /dev/null --retry 10 --retry-delay 1 --retry-connrefused http://localhost:44100
+      - uses: ./
+        with:
+          token: test-token
+          image: alpine:3.22
+          artifact: test image
+          track: test
+          lockfiles: test/package-lock.json
+          url: http://localhost:44100
+      - name: Send with a wrong token
+        id: refused
+        continue-on-error: true
+        uses: ./
+        with:
+          token: wrong-token
+          image: alpine:3.22
+          artifact: test image
+          track: test
+          url: http://localhost:44100
+      - name: Check that the wrong token was refused
+        if: ${{ steps.refused.outcome != 'failure' }}
+        run: exit 1

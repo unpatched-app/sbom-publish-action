@@ -1,0 +1,67 @@
+name: Send SBOM to Unpatched
+description: Lists the packages in a container image with Syft and sends them to Unpatched, which shows their vulnerabilities and support dates.
+author: Unpatched
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  token:
+    description: API token of the application in Unpatched. Store it as a secret.
+    required: true
+  image:
+    description: The image to scan, such as `ghcr.io/acme/backend:1.2.0`. It is pulled when it is not on the runner yet.
+    required: true
+  artifact:
+    description: What the application ships, such as `backend-image`.
+    required: true
+  track:
+    description: The live line this belongs to, such as `production`. The last SBOM of a track is the current one.
+    required: true
+  version:
+    description: The version that is live.
+    default: ${{ github.ref_name }}
+  commit:
+    description: The commit that is live.
+    default: ${{ github.sha }}
+  lockfiles:
+    description: JavaScript lockfiles to include, one per line. Use this for a compiled frontend, whose packages are not in the image.
+    default: ''
+  url:
+    description: The address of Unpatched.
+    default: https://unpatched.app
+
+runs:
+  using: composite
+  steps:
+    - name: Scan the image and send the SBOM
+      shell: bash
+      # Through the environment, so a value can never run as a command.
+      env:
+        UNPATCHED_TOKEN: ${{ inputs.token }}
+        UNPATCHED_URL: ${{ inputs.url }}
+        ACTION_PATH: ${{ github.action_path }}
+        IMAGE: ${{ inputs.image }}
+        ARTIFACT: ${{ inputs.artifact }}
+        TRACK: ${{ inputs.track }}
+        VERSION: ${{ inputs.version }}
+        COMMIT: ${{ inputs.commit }}
+        LOCKFILES: ${{ inputs.lockfiles }}
+      run: |
+        if [[ $RUNNER_OS != Linux ]]; then
+          echo '::error::This action needs a Linux runner, because it uses Docker.'
+          exit 1
+        fi
+        # GitHub does not check required inputs, and a secret that does not exist is empty.
+        for name in UNPATCHED_TOKEN IMAGE ARTIFACT TRACK; do
+          if [[ -z ${!name} ]]; then
+            input=${name#UNPATCHED_}
+            echo "::error::The input \"${input,,}\" is empty."
+            exit 1
+          fi
+        done
+        lockfiles=()
+        while read -r lockfile; do
+          if [[ $lockfile ]]; then lockfiles+=("$lockfile"); fi
+        done <<< "$LOCKFILES"
+        "$ACTION_PATH/send-sbom.sh" "$IMAGE" "$ARTIFACT" "$TRACK" "$VERSION" "$COMMIT" "${lockfiles[@]}"
